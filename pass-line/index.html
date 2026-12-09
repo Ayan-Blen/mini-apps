@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-theme="daylight">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pass Line — UAE driving theory test prep</title>
+<meta name="description" content="Study for the Dubai RTA theory (knowledge) test: lessons from the RTA Light Motor Vehicle Handbook, a signs deck with spaced review, key numbers and 40-question mock tests.">
+<meta name="theme-color" content="#F2EDE3">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='14' fill='%231B1C19'/%3E%3Crect x='14' y='62' width='72' height='12' fill='%23F2B500'/%3E%3Crect x='46' y='14' width='8' height='14' fill='%23F2EDE3'/%3E%3Crect x='46' y='38' width='8' height='14' fill='%23F2EDE3'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/atkinson-hyperlegible-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+<script>
+  /* Apply the saved theme before first paint. Storage key prefix for this app: passline. */
+  (function () { try { var s = JSON.parse(localStorage.getItem('passline.v1') || '{}'); var t = s.theme || 'auto'; if (t === 'auto') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'daylight'; document.documentElement.setAttribute('data-theme', t); } catch (e) {} })();
+</script>
+</head>
+<body>
+<div class="shell" id="shell">
+  <aside class="rail" id="rail" aria-label="Main navigation"></aside>
+  <main class="main" id="main" tabindex="-1"></main>
+  <nav class="tabs" id="tabs" aria-label="Main"></nav>
+</div>
+<div id="live" class="sr" aria-live="polite"></div>
+<noscript><p style="padding:24px">Pass Line needs JavaScript to run.</p></noscript>
+<script src="data/signs.js"></script>
+<script src="data/lessons-1.js"></script>
+<script src="data/lessons-2.js"></script>
+<script src="data/lessons-3.js"></script>
+<script src="data/questions-1.js"></script>
+<script src="data/questions-2.js"></script>
+<script src="data/questions-3.js"></script>
+<script src="data/numbers.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
