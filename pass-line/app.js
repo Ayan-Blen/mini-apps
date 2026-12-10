@@ -28,6 +28,7 @@
     test: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="1"/><path d="M9 4V2.5h6V4M8.5 13l2.5 2.5 4.5-5"/></svg>',
     nums: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M10 9.5h3v6"/></svg>',
     mist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 12l8-8M4 20L20 4M12 20l8-8"/></svg>',
+    bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3.5" y="7" width="13" height="13.5" rx="1"/><path d="M7.5 3.5h13v13.5M7 12h6M7 16h4"/></svg>',
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
     moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>',
     sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg>',
@@ -68,7 +69,140 @@
     return { id: 'sg-' + s.id, kind: 'sign', x: 'e08', sign: s.id, q: 'What does this sign mean?', o: [s.name, d[0].name, d[1].name], w: s.mean, p: String(s.p) };
   }
   function numQ(n) { return { id: 'nm-' + n.id, kind: 'text', x: 'num', q: n.what + ':', o: [n.ans].concat(n.alt), w: n.what + ': ' + n.ans + '.', p: n.p, lbl: 'Key number' }; }
+  /* ---------- school bank (Drive Dubai), stored encrypted in data/school-bank.bin ---------- */
+  var BANK_SECTIONS = [
+    { id: 's01', name: 'New drivers & risk', ex: 'e01' }, { id: 's02', name: 'Road scenarios', ex: 'e10' },
+    { id: 's03', name: 'Hazards & safe habits', ex: 'e01' }, { id: 's04', name: 'Seat belts & driver aids', ex: 'e02' },
+    { id: 's05', name: 'Night, bends & attitude', ex: 'e04' }, { id: 's06', name: 'Merging & pedestrians', ex: 'e06' },
+    { id: 's07', name: 'Trucks, bikes & emergencies', ex: 'e06' }, { id: 's08', name: 'Lights & road rules', ex: 'e09' },
+    { id: 's09', name: 'Signs', ex: 'e08' }, { id: 's10', name: 'Fog, floods & phones', ex: 'e04' },
+    { id: 's11', name: 'Markings, overtaking & priority', ex: 'e09' }, { id: 's12', name: 'Cycling, tram & new signs', ex: 'e07' },
+    { id: 's13', name: 'Breakdowns, freeways & crashes', ex: 'e12' }, { id: 's14', name: 'Dubai Police app', ex: 'e12' }
+  ];
+  var BSEC = {}; BANK_SECTIONS.forEach(function (s) { BSEC[s.id] = s; });
+  var BANK = null, BQ = {}, bankBuf = null, bankBase = 0, bankUrls = {}, bankBusy = false, bankErr = '';
+  function topicName(x) { return SHORT[x] || (BSEC[x] ? BSEC[x].name : x === 'num' ? 'Key numbers' : x); }
+  function idbReq(mode, fn) {
+    return new Promise(function (res, rej) {
+      if (!window.indexedDB) { rej(new Error('no indexedDB')); return; }
+      var r = indexedDB.open('passline', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+      r.onerror = function () { rej(r.error); };
+      r.onsuccess = function () {
+        var db = r.result, tx = db.transaction('kv', mode), q = fn(tx.objectStore('kv'));
+        tx.oncomplete = function () { db.close(); res(q ? q.result : undefined); };
+        tx.onerror = function () { db.close(); rej(tx.error); };
+      };
+    });
+  }
+  function parseBank(buf) {
+    var n = new DataView(buf).getUint32(0, true);
+    var data = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+    bankBuf = buf; bankBase = 4 + n; BQ = {};
+    data.qs.forEach(function (q) { q.kind = 'bank'; q.x = q.s; q.w = ''; BQ[q.id] = q; });
+    BANK = data;
+  }
+  function bankImg(key) {
+    if (!BANK || !BANK.img[key]) return '';
+    if (!bankUrls[key]) { var e = BANK.img[key]; bankUrls[key] = URL.createObjectURL(new Blob([new Uint8Array(bankBuf, bankBase + e[0], e[1])], { type: 'image/webp' })); }
+    return bankUrls[key];
+  }
+  function loadBankCache() {
+    return idbReq('readonly', function (st) { return st.get('bank'); }).then(function (buf) { if (buf && !BANK) { parseBank(buf); render(); } }).catch(function () {});
+  }
+  var bankTyped = '';
+  function unlockBank(code) {
+    if (bankBusy) return;
+    bankTyped = code; bankBusy = true; bankErr = ''; render();
+    var enc = new TextEncoder();
+    fetch('data/school-bank.bin', { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error('fetch'); return r.arrayBuffer(); }).then(function (file) {
+      var b = new Uint8Array(file);
+      if (String.fromCharCode(b[0], b[1], b[2], b[3]) !== 'PLB1') throw new Error('format');
+      return crypto.subtle.importKey('raw', enc.encode(code.trim().toLowerCase()), 'PBKDF2', false, ['deriveKey']).then(function (km) {
+        return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b.slice(4, 20), iterations: 310000, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      }).then(function (key) {
+        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(20, 32) }, key, b.slice(32)).catch(function () { throw new Error('code'); });
+      });
+    }).then(function (plain) {
+      parseBank(plain);
+      return idbReq('readwrite', function (st) { return st.put(plain, 'bank'); }).catch(function () {});
+    }).then(function () { bankBusy = false; bankTyped = ''; toast('School bank unlocked on this device'); render(); })
+      .catch(function (e) { bankBusy = false; bankErr = e.message === 'code' ? 'That passcode did not work. Check it and try again.' : 'Could not load the school bank. Check your connection and try again.'; render(); });
+  }
+  function lockBank() {
+    Object.keys(bankUrls).forEach(function (k) { URL.revokeObjectURL(bankUrls[k]); });
+    bankUrls = {}; BANK = null; BQ = {}; bankBuf = null;
+    if (run && run.items && run.items.some(function (it) { return /^d\d/.test(it.id); })) run = null;
+    return idbReq('readwrite', function (st) { return st.delete('bank'); }).catch(function () {});
+  }
+  function unlockForm(msg) {
+    return '<form class="plate unlock" data-form="unlock"><span class="lbl">Locked on this device</span><p style="margin:6px 0 12px">' + (msg || 'The school’s questions are stored encrypted. Enter your passcode once on this device to open them.') + '</p>' +
+      '<label class="field"><span class="src">Passcode</span><input name="code" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required value="' + esc(bankErr ? bankTyped : '') + '"' + (bankBusy ? ' disabled' : '') + '></label>' +
+      '<button class="btn primary block" type="submit" style="margin-top:12px"' + (bankBusy ? ' disabled' : '') + '>' + (bankBusy ? 'Unlocking…' : 'Unlock') + '</button>' +
+      (bankErr ? '<p class="err" role="alert">' + esc(bankErr) + '</p>' : '') + '</form>';
+  }
+  function bankList(sec) { return BANK ? BANK.qs.filter(function (q) { return !sec || q.s === sec; }) : []; }
+  function bankSeen(list) { return list.filter(function (q) { return S.qs[q.id]; }).length; }
+  function bankAcc(list) { var a = 0, c = 0; list.forEach(function (q) { var r = S.qs[q.id]; if (r) { a += r.s; c += r.r; } }); return a ? c / a : null; }
+  function bankSession(list) {
+    var unseen = shuffle(list.filter(function (q) { return !S.qs[q.id]; }));
+    var wrong = shuffle(list.filter(function (q) { var r = S.qs[q.id]; return r && r.w > 0 && r.b < 2; }));
+    var rest = list.filter(function (q) { return unseen.indexOf(q) < 0 && wrong.indexOf(q) < 0; }).sort(function (a, b) { return (S.qs[a.id].r / S.qs[a.id].s) - (S.qs[b.id].r / S.qs[b.id].s); });
+    return unseen.concat(wrong, rest).slice(0, 20);
+  }
+  function startBankPractice(sec) {
+    var list = sec === 'notes' ? bankList().filter(function (q) { return q.note; }) : bankList(sec);
+    if (!list.length) { go('bank'); return; }
+    var items = sec === 'notes' ? list : bankSession(list);
+    startQuiz('bank', 'School bank · ' + (sec === 'notes' ? 'Handbook checks' : BSEC[sec].name), items, '#/bank', { sec: sec });
+  }
+  function vBank() {
+    var h = '<div class="screenhead" style="padding-top:22px"><div class="lbl muted">Your driving school’s questions</div><h1 class="h1">School bank</h1>' +
+      '<p class="lead">' + (BANK ? BANK.n : 617) + ' questions from the Drive Dubai theory question bank, checked against the RTA handbook. Practise them by section or take a 40-question school mock test.</p></div>';
+    if (!BANK) return h + unlockForm();
+    var all = bankList(), seen = bankSeen(all), acc = bankAcc(all), notes = all.filter(function (q) { return q.note; });
+    h += '<section class="plate"><div class="between"><span class="lbl">Answered</span><span class="src">' + (acc === null ? 'No answers yet' : pct(acc) + '% right so far') + '</span></div>' +
+      '<div class="row" style="align-items:flex-end;gap:10px;margin-top:6px"><div class="big">' + seen + '</div><p class="src" style="margin:0 0 6px">of ' + all.length + ' questions</p></div>' +
+      '<div style="margin:12px 0 14px">' + segsCls(BANK_SECTIONS.map(function (s) { var l = bankList(s.id), n = bankSeen(l); return n === l.length ? 'on' : n ? 'now' : ''; })) + '</div>' +
+      '<div class="grid2"><button class="btn primary" data-act="banktest">' + (S.active && S.active.src === 'bank' ? 'Resume school test' : 'School mock test') + '</button><button class="btn" data-act="bankgo" data-sec="' + nextBankSection() + '">Keep practising</button></div></section>';
+    h += '<div class="lbl" style="margin:22px 0 8px">Sections</div><div class="card" style="padding:0 14px">';
+    BANK_SECTIONS.forEach(function (s) {
+      var l = bankList(s.id), n = bankSeen(l), a = bankAcc(l), weak = a !== null && a < 0.75;
+      h += '<button class="secrow" data-act="bankgo" data-sec="' + s.id + '"><span><strong>' + esc(s.name) + '</strong><span class="src">' + n + ' of ' + l.length + ' answered' + (a === null ? '' : ' · ' + pct(a) + '% right') + '</span></span>' +
+        '<span class="sbar' + (weak ? ' weak' : '') + '" aria-hidden="true"><i style="width:' + Math.round(n / l.length * 100) + '%"></i></span>' + I.chev.replace('<svg ', '<svg width="20" height="20" ') + '</button>';
+    });
+    h += '</div>';
+    h += '<button class="callout trap" data-act="bankgo" data-sec="notes" style="margin-top:16px;width:100%;text-align:left;cursor:pointer">' + I.trap + '<div><div class="head"><span class="lbl">Handbook checks</span><span class="src">' + plural(notes.length, 'question') + '</span></div><p>Where Drive Dubai’s file and the RTA handbook disagree, or the school’s question is garbled. Each one explains what Pass Line did.</p></div></button>';
+    h += '<p class="src" style="margin-top:16px">From the question bank PDF Drive Dubai shares with its students (' + BANK.pdfQuestions + ' questions, ' + (BANK.pdfQuestions - BANK.n) + ' exact repeats removed). Stored encrypted in the app and unlocked on this device. Not made or endorsed by Drive Dubai or the RTA.</p>';
+    return h;
+  }
+  function nextBankSection() {
+    for (var i = 0; i < BANK_SECTIONS.length; i++) { var l = bankList(BANK_SECTIONS[i].id); if (bankSeen(l) < l.length) return BANK_SECTIONS[i].id; }
+    var worst = null, wa = 2; BANK_SECTIONS.forEach(function (s) { var a = bankAcc(bankList(s.id)); if (a !== null && a < wa) { wa = a; worst = s.id; } });
+    return worst || 's01';
+  }
+  function buildBankTest() {
+    var lastIds = {}; S.tests.filter(function (t) { return t.src === 'bank'; }).slice(-1).forEach(function (t) { t.ids.forEach(function (id) { lastIds[id] = 1; }); });
+    var pool = bankList().filter(function (q) { return !q.nomock; }), ids = [], quota = [], tot = pool.length;
+    BANK_SECTIONS.forEach(function (s) { var n = pool.filter(function (q) { return q.s === s.id; }).length, e = n * TEST_N / tot; quota.push({ s: s.id, k: Math.floor(e), r: e - Math.floor(e) }); });
+    var left = TEST_N - quota.reduce(function (a, b) { return a + b.k; }, 0);
+    quota.slice().sort(function (a, b) { return b.r - a.r; }).slice(0, left).forEach(function (o) { o.k++; });
+    quota.forEach(function (o) {
+      var sp = pool.filter(function (q) { return q.s === o.s; });
+      var fresh = shuffle(sp.filter(function (q) { return !lastIds[q.id]; })), rest = shuffle(sp.filter(function (q) { return lastIds[q.id]; }));
+      fresh.sort(function (a, b) { return (S.qs[a.id] ? S.qs[a.id].s : 0) - (S.qs[b.id] ? S.qs[b.id].s : 0); });
+      fresh.concat(rest).slice(0, o.k).forEach(function (q) { ids.push(q.id); });
+    });
+    ids = shuffle(ids);
+    S.active = { src: 'bank', ids: ids, orders: ids.map(function (id) { return shuffle(BQ[id].o.map(function (_, i) { return i; })); }), picks: ids.map(function () { return -1; }), flags: ids.map(function () { return 0; }), start: now(), i: 0 };
+    save();
+  }
+  function bankFig(q, small) { return q.img ? '<figure class="bankfig' + (small ? ' sm' : '') + '"><img src="' + bankImg(q.img) + '" alt="Picture for this question" decoding="async"></figure>' : ''; }
+  function bankOptImg(q, oi, cls) { return '<img class="' + (cls || 'oimg') + '" src="' + bankImg(q.oi[oi]) + '" alt="' + esc(q.o[oi]) + '">'; }
+  function optLabel(q, oi) { return q.kind === 'which' ? esc(SBY[q.o[oi]].name) : q.oi ? bankOptImg(q, oi, 'othumb') : esc(q.o[oi]); }
+
   function qById(id) {
+    if (BQ[id]) return BQ[id];
     if (QBY[id]) return QBY[id];
     if (id.indexOf('sg-') === 0 && SBY[id.slice(3)]) return signQ(SBY[id.slice(3)], 'meaning');
     if (id.indexOf('sw-') === 0 && SBY[id.slice(3)]) return signQ(SBY[id.slice(3)], 'which');
@@ -238,12 +372,12 @@
 
   /* ---------- navigation ---------- */
   var NAV = [['today', 'Today', I.today], ['route', 'Route', I.route], ['signs', 'Signs', I.signs], ['test', 'Mock test', I.test]];
-  function navTop(r) { var r0 = r.split('/')[0]; if (r0 === 'lesson' || r0 === 'check' || r0 === 'practice' || r0 === 'numbers') return r0 === 'numbers' ? 'numbers' : 'route'; return r0 || 'today'; }
+  function navTop(r) { var r0 = r.split('/')[0]; if (r0 === 'bank') return 'bank'; if (r0 === 'lesson' || r0 === 'check' || r0 === 'practice' || r0 === 'numbers') return r0 === 'numbers' ? 'numbers' : 'route'; return r0 || 'today'; }
   function renderNav(r) {
     var top = navTop(r), mc = mistakeIds(false).length;
-    tabs.innerHTML = NAV.map(function (n) { return '<a class="tab" href="#/' + n[0] + '"' + (top === n[0] || (top === 'numbers' && n[0] === 'route') ? ' aria-current="page"' : '') + '>' + n[2] + (n[0] === 'test' ? 'Test' : n[1]) + '</a>'; }).join('');
+    tabs.innerHTML = NAV.map(function (n) { return '<a class="tab" href="#/' + n[0] + '"' + (top === n[0] || (top === 'numbers' && n[0] === 'route') || (top === 'bank' && n[0] === 'test') ? ' aria-current="page"' : '') + '>' + n[2] + (n[0] === 'test' ? 'Test' : n[1]) + '</a>'; }).join('');
     rail.innerHTML = '<a class="wordmark" href="#/today" style="padding:0 12px;align-self:flex-start"><b>PASS LINE</b><i></i></a><nav aria-label="Main">' +
-      NAV.concat([['numbers', 'Key numbers', I.nums], ['mistakes', 'Mistakes', I.mist], ['settings', 'Settings', I.gear]]).map(function (n) {
+      NAV.concat([['bank', 'School bank', I.bank], ['numbers', 'Key numbers', I.nums], ['mistakes', 'Mistakes', I.mist], ['settings', 'Settings', I.gear]]).map(function (n) {
         return '<a class="navlink" href="#/' + n[0] + '"' + (top === n[0] ? ' aria-current="page"' : '') + '>' + n[2] + n[1] + (n[0] === 'mistakes' && mc ? '<span class="count">' + mc + '</span>' : '') + '</a>';
       }).join('') + '</nav><p class="fine">Based on the RTA Light Motor Vehicle Handbook, 10th edition. Not an official RTA app.</p>';
   }
@@ -268,6 +402,8 @@
       else if (p[0] === 'test' && p[1] === 'run') { html = vTestRun(); flow = true; }
       else if (p[0] === 'test' && p[1] === 'result') html = vResult(+p[2]);
       else if (p[0] === 'test') html = vTestHome();
+      else if (p[0] === 'bank' && p[1]) { if (!BANK) { go('bank'); return; } setTimeout(function () { startBankPractice(p[1]); }, 0); return; }
+      else if (p[0] === 'bank') html = vBank();
       else if (p[0] === 'mistakes') html = vMistakes();
       else if (p[0] === 'settings') html = vSettings();
       else { go('today'); return; }
@@ -278,6 +414,7 @@
     renderNav(r);
     if (!flow || p[0] !== 'test') window.scrollTo(0, 0);
     var h = main.querySelector('h1'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+    var ci = main.querySelector('.unlock input'); if (ci && bankErr) ci.focus();
     if (p[0] === 'test' && p[1] === 'run') startTimer();
   }
   window.addEventListener('hashchange', render);
@@ -331,6 +468,8 @@
       '<a class="btn sm" style="margin-top:auto" href="#/test">' + (S.active ? 'Resume test' : 'Start test') + '</a></section>';
     h += '</div>';
     if (mc) h += '<a class="hatch span2" href="#/mistakes"><span class="hx" aria-hidden="true"></span><span class="ht"><strong>' + plural(mc, 'mistake') + ' to clear</strong><br><span class="small" style="opacity:.8">' + mistakeIds(true).length + ' due now · from checks and mock tests</span></span>' + I.chev + '</a>';
+    var bseen = BANK ? bankSeen(bankList()) : 0;
+    h += '<a class="card span2 row" href="#/bank" style="text-decoration:none;padding:12px 14px"><span class="bankic" aria-hidden="true">' + I.bank + '</span><span style="flex:1"><strong style="font:700 19px/22px var(--font-display)">School bank</strong><br><span class="src">' + (BANK ? bseen + ' of ' + BANK.n + ' Drive Dubai questions answered' : 'Drive Dubai’s questions · locked on this device') + '</span></span>' + I.chev.replace('<svg ', '<svg width="20" height="20" ') + '</a>';
     h += '<a class="card span2 row" href="#/numbers" style="text-decoration:none;padding:12px 14px">' + roundel('2', 'sec', 'sm') + '<span style="flex:1"><strong style="font:700 19px/22px var(--font-display)">Numbers that get tested</strong><br><span class="src">' + NUMS.length + ' figures from the handbook, with a drill</span></span>' + I.chev.replace('<svg ', '<svg width="20" height="20" ') + '</a>';
     h += '</div>';
     return h;
@@ -374,7 +513,7 @@
   }
 
   /* ---------- Quiz runner (checks, practice, sign quiz, number drill, mistakes) ---------- */
-  function prepItem(q) { var order = shuffle([0, 1, 2]); return { id: q.id, order: order, pick: -1 }; }
+  function prepItem(q) { var order = shuffle(q.o.map(function (_, i) { return i; })); return { id: q.id, order: order, pick: -1 }; }
   function startQuiz(kind, title, items, back, extra) {
     run = { kind: kind, title: title, items: items.map(prepItem), i: 0, back: back, done: false, extra: extra || {} };
     go('quiz');
@@ -394,6 +533,7 @@
     var h = '';
     if (q.kind === 'sign') h += hideSvg(q.sign).replace('<svg ', '<svg class="qsign" ');
     if (q.f && FIG[q.f]) h += '<div style="margin:10px 0">' + FIG[q.f]() + '</div>';
+    if (q.kind === 'bank') h += bankFig(q);
     h += '<h1 class="qtext">' + esc(q.q) + '</h1>';
     h += '<div class="opts" role="group" aria-label="Answers" style="margin-top:16px">';
     it.order.forEach(function (oi, k) {
@@ -403,24 +543,33 @@
         else if (k === it.pick) { cls += ' wrong'; st = '<span class="st">' + I.cross + 'Your answer</span>'; }
         else cls += ' dim';
       } else if (k === it.pick) cls += ' sel';
-      var label = q.kind === 'which' ? signSvg(q.o[oi]).replace('<svg ', '<svg class="osign" ') : esc(q.o[oi]);
+      var label = q.kind === 'which' ? signSvg(q.o[oi]).replace('<svg ', '<svg class="osign" ') : q.oi ? bankOptImg(q, oi) : esc(q.o[oi]);
       if (q.kind === 'which') cls += ' signopt';
+      if (q.oi) cls += ' imgopt';
       h += '<button class="' + cls + '" data-act="pick" data-k="' + k + '"' + (reveal ? ' disabled' : '') + (k === it.pick && !reveal ? ' aria-pressed="true"' : '') + '><span class="k">' + 'ABC'[k] + '</span><span>' + label + '</span>' + (reveal ? st : '<span></span>') + '</button>';
     });
     return h + '</div>';
   }
   function letterOf(it) { return 'ABC'[it.order.indexOf(0)]; }
+  function bankNote(q) { return q.note ? '<div class="callout trap" style="margin-top:12px">' + I.trap + '<div><div class="head"><span class="lbl">Handbook check</span>' + (q.hb ? '<span class="src">Handbook p.' + esc(q.hb) + '</span>' : '') + '</div><p>' + esc(q.note) + '</p></div></div>' : ''; }
+  function bankFeedback(q, it, ok) {
+    var l = LBY[BSEC[q.s].ex];
+    return '<section class="feedback" style="margin-top:16px"><h2>' + (ok ? 'Correct.' : 'Not quite. The answer is ' + letterOf(it) + '.') + '</h2>' + bankNote(q) +
+      '<div class="between" style="margin-top:10px;flex-wrap:wrap;gap:8px"><span class="src">Drive Dubai bank · PDF page ' + q.pg + '</span>' + (!ok && l ? '<a class="chip" href="#/lesson/' + l.id + '/0">Revise EXIT ' + l.no + ' · ' + esc(SHORT[l.id]) + '</a>' : '') + '</div></section>';
+  }
   function vQuiz() {
     if (!run || run.kind === 'test') { go('today'); return ''; }
     if (run.done) return vQuizEnd();
     var it = run.items[run.i], q = qById(it.id), n = run.items.length, answered = it.pick >= 0;
     var h = '<div class="flowbar"><a class="iconbtn" href="' + run.back + '" aria-label="Close">' + I.close + '</a><span class="lbl" style="flex:1">' + esc(run.title) + '</span><span class="src">' + (run.i + 1) + ' of ' + n + '</span></div>' + segs(n, run.i, run.i);
     h += '<div style="padding-top:18px">';
-    if (q.lbl || q.hb) h += '<div class="lbl muted">' + (q.hb ? 'From the handbook’s sample questions' : esc(q.lbl)) + '</div>';
+    if (q.kind === 'bank') { if (run.title.indexOf(BSEC[q.s].name) < 0) h += '<div class="lbl muted">School bank · ' + esc(BSEC[q.s].name) + '</div>'; }
+    else if (q.lbl || q.hb) h += '<div class="lbl muted">' + (q.hb ? 'From the handbook’s sample questions' : esc(q.lbl)) + '</div>';
     h += qBody(q, it, answered);
     if (answered) {
       var ok = it.order[it.pick] === 0;
-      h += '<section class="feedback" style="margin-top:16px"><h2>' + (ok ? 'Correct.' : 'Not quite. The answer is ' + letterOf(it) + '.') + '</h2><p>' + esc(q.w) + '</p><div class="src" style="margin-top:8px">' + (q.p === 'rta.ae' ? 'rta.ae' : 'Handbook p.' + esc(q.p)) + '</div></section>';
+      if (q.kind === 'bank') h += bankFeedback(q, it, ok);
+      else h += '<section class="feedback" style="margin-top:16px"><h2>' + (ok ? 'Correct.' : 'Not quite. The answer is ' + letterOf(it) + '.') + '</h2><p>' + esc(q.w) + '</p><div class="src" style="margin-top:8px">' + (q.p === 'rta.ae' ? 'rta.ae' : 'Handbook p.' + esc(q.p)) + '</div></section>';
       if (!ok && q.x !== 'num') h += '<div class="row small muted" style="margin-top:12px"><span aria-hidden="true" style="width:28px;height:28px;flex:none;border-radius:3px;background-color:var(--asphalt);background-image:repeating-linear-gradient(45deg,var(--marking) 0 3px,transparent 3px 9px),repeating-linear-gradient(-45deg,var(--marking) 0 3px,transparent 3px 9px)"></span>Added to your mistakes. It comes back for review.</div>';
       h += '<div class="foot"><button class="btn primary block" data-act="qnext">' + (run.i === n - 1 ? 'See results' : 'Next question') + I.arrow + '</button></div>';
     }
@@ -431,17 +580,19 @@
     var wrong = run.items.filter(function (it) { return it.order[it.pick] !== 0; });
     var h = '<div class="flowbar"><a class="iconbtn" href="' + run.back + '" aria-label="Close">' + I.close + '</a><span class="lbl" style="flex:1">' + esc(run.title) + '</span></div>';
     h += '<div class="screenhead"><div class="big">' + c + '<small class="muted">/' + n + '</small></div><h1 class="qtext" style="margin-top:10px">' + (c === n ? 'All correct.' : c / n >= 0.75 ? 'Above the pass line.' : 'Below the pass line this time.') + '</h1><p class="src">' + (wrong.length ? plural(wrong.length, 'question') + ' added to your mistakes.' : 'Nothing added to your mistakes.') + '</p></div>';
-    if (wrong.length) h += '<div class="card">' + wrong.map(function (it) { var q = qById(it.id); return '<div class="review" style="border-top:0;padding:8px 0"><div style="font-weight:700">' + esc(q.kind === 'which' ? q.q : q.kind === 'sign' ? 'Sign: ' + SBY[q.sign].name : q.q) + '</div><div class="small"><span class="right">' + esc(q.kind === 'which' ? SBY[q.o[0]].name : q.o[0]) + '</span> · ' + esc(q.w) + '</div></div>'; }).join('') + '</div>';
+    if (wrong.length) h += '<div class="card">' + wrong.map(function (it) { var q = qById(it.id); return '<div class="review" style="border-top:0;padding:8px 0">' + (q.kind === 'bank' ? bankFig(q, true) : '') + '<div style="font-weight:700">' + esc(q.kind === 'which' ? q.q : q.kind === 'sign' ? 'Sign: ' + SBY[q.sign].name : q.q) + '</div><div class="small"><span class="right">' + optLabel(q, 0) + '</span>' + (q.w ? ' · ' + esc(q.w) : '') + '</div></div>'; }).join('') + '</div>';
     h += '<div class="stack" style="margin-top:18px">';
     if (run.kind === 'check') h += '<a class="btn primary block" href="#/practice/' + run.extra.exit + '">Practise all questions for this exit</a><a class="btn block" href="#/route">Back to the route</a>';
     else if (run.kind === 'mistakes') h += '<a class="btn primary block" href="#/mistakes">Back to mistakes</a><a class="btn block" href="#/today">Today</a>';
     else if (run.kind === 'signquiz') h += '<button class="btn primary block" data-act="signquiz" data-fam="' + (run.extra.fam || '') + '">Another sign quiz</button><a class="btn block" href="#/signs">Back to signs</a>';
+    else if (run.kind === 'bank') h += (run.extra.sec !== 'notes' ? '<button class="btn primary block" data-act="bankgo" data-sec="' + run.extra.sec + '">Next ' + Math.min(20, bankList(run.extra.sec).length) + ' in this section</button>' : '') + '<a class="btn block" href="#/bank">Back to the school bank</a>';
     else if (run.kind === 'numbers') h += '<button class="btn primary block" data-act="numdrill" data-cat="' + (run.extra.cat || '') + '">Drill again</button><a class="btn block" href="#/numbers">Back to key numbers</a>';
     else h += '<a class="btn primary block" href="#/route">Back to the route</a>';
     return h + '</div>';
   }
   function pick(k) {
     if (!run) return;
+    if (k >= run.items[run.i].order.length) return;
     if (run.kind === 'test') { var t = run.items[run.i]; t.pick = k; saveActive(); render(); return; }
     var it = run.items[run.i]; if (it.pick >= 0) return;
     it.pick = k; var q = qById(it.id), ok = it.order[k] === 0;
@@ -572,24 +723,30 @@
   }
   function saveActive() { if (!run || run.kind !== 'test' || !S.active) return; S.active.i = run.i; S.active.picks = run.items.map(function (x) { return x.pick; }); S.active.flags = run.items.map(function (x) { return x.flag ? 1 : 0; }); save(); }
   function vTestHome() {
-    var h = '<div class="screenhead" style="padding-top:22px"><div class="lbl muted">RTA knowledge test practice</div><h1 class="h1">Mock test</h1><p class="lead">40 questions across all topics, signs included. You need <strong>30 correct</strong> to pass, the same as the RTA test. No answers are shown until you finish.</p></div>';
-    if (S.active) { var a = S.active, ans = a.picks.filter(function (x) { return x >= 0; }).length; h += '<section class="plate"><span class="lbl">Test in progress</span><p style="margin:6px 0 12px">' + ans + ' of 40 answered · started ' + fmtDate(a.start) + '</p><div class="grid2"><a class="btn primary" href="#/test/run">Resume</a><button class="btn" data-act="discard">Discard</button></div></section>'; }
-    else h += '<button class="btn primary block" data-act="newtest">Start a new test' + I.arrow + '</button>';
+    var src = S.testSrc === 'bank' ? 'bank' : 'pl';
+    var h = '<div class="screenhead" style="padding-top:22px"><div class="lbl muted">RTA knowledge test practice</div><h1 class="h1">Mock test</h1>' +
+      '<div class="seg wide" role="group" aria-label="Question source" style="margin-top:14px"><button data-act="testsrc" data-src="pl" aria-pressed="' + (src === 'pl') + '">Pass Line</button><button data-act="testsrc" data-src="bank" aria-pressed="' + (src === 'bank') + '">School bank</button></div>' +
+      '<p class="lead" style="margin-top:14px">' + (src === 'bank' ? '40 questions drawn from your driving school’s bank, spread across its 14 sections. You need <strong>30 correct</strong> to pass. No answers are shown until you finish.' : '40 questions across all topics, signs included. You need <strong>30 correct</strong> to pass, the same as the RTA test. No answers are shown until you finish.') + '</p></div>';
+    if (S.active) { var a = S.active, ans = a.picks.filter(function (x) { return x >= 0; }).length; h += '<section class="plate"><span class="lbl">' + (a.src === 'bank' ? 'School test in progress' : 'Test in progress') + '</span><p style="margin:6px 0 12px">' + ans + ' of 40 answered · started ' + fmtDate(a.start) + '</p><div class="grid2"><a class="btn primary" href="#/test/run">Resume</a><button class="btn" data-act="discard">Discard</button></div></section>'; }
+    else if (src === 'bank' && !BANK) h += unlockForm();
+    else h += '<button class="btn primary block" data-act="' + (src === 'bank' ? 'banktest' : 'newtest') + '">Start a new ' + (src === 'bank' ? 'school ' : '') + 'test' + I.arrow + '</button>';
+    if (src === 'bank') h += '<a class="btn block" href="#/bank" style="margin-top:10px">Practise the school bank by section</a>';
     h += '<ul class="blist" style="margin-top:18px"><li>Untimed. The clock shows how long you have taken.</li><li>Flag questions you are unsure of and come back to them.</li><li>Every wrong answer goes into your mistakes for review.</li></ul>';
     if (S.tests.length) {
       h += '<div class="lbl" style="margin:24px 0 8px">Your tests</div><div class="card" style="padding:0 14px">' + S.tests.slice().reverse().map(function (t, k) {
         var idx = S.tests.length - 1 - k;
-        return '<a href="#/test/result/' + idx + '" class="between" style="padding:12px 0;border-bottom:1px solid var(--line);text-decoration:none;align-items:center"><span><strong style="font:700 22px/1 var(--font-display)">' + t.score + '/40</strong> <span class="src">· ' + fmtDate(t.at) + ' · ' + mins(t.dur) + '</span></span><span class="lbl" style="color:' + (t.score >= PASS ? 'var(--correct)' : 'var(--wrong)') + '">' + (t.score >= PASS ? 'Pass' : 'Below') + '</span></a>';
+        return '<a href="#/test/result/' + idx + '" class="between" style="padding:12px 0;border-bottom:1px solid var(--line);text-decoration:none;align-items:center"><span><strong style="font:700 22px/1 var(--font-display)">' + t.score + '/40</strong> <span class="src">· ' + (t.src === 'bank' ? 'School · ' : '') + fmtDate(t.at) + ' · ' + mins(t.dur) + '</span></span><span class="lbl" style="color:' + (t.score >= PASS ? 'var(--correct)' : 'var(--wrong)') + '">' + (t.score >= PASS ? 'Pass' : 'Below') + '</span></a>';
       }).join('') + '</div>';
     }
     return h;
   }
   function vTestRun() {
+    if (S.active && S.active.src === 'bank' && !BANK) return '<div class="flowbar"><a class="iconbtn" href="#/test" aria-label="Close">' + I.close + '</a><span class="lbl">School mock test</span></div><div style="padding-top:18px">' + unlockForm('This test uses your school’s questions. Unlock them on this device to carry on.') + '</div>';
     if (!run || run.kind !== 'test') { if (!loadRun()) { go('test'); return ''; } }
     var it = run.items[run.i], q = qById(it.id), n = run.items.length;
     if (!q) { run.items.splice(run.i, 1); return vTestRun(); }
     var answered = run.items.filter(function (x) { return x.pick >= 0; }).length, flagged = run.items.filter(function (x) { return x.flag; }).length;
-    var h = '<header class="examhead"><div class="between" style="align-items:center"><button class="linkish" data-act="finish">End test</button><span class="lbl">Mock test · untimed</span><span class="row" style="gap:6px;font:600 18px/1 var(--font-display)"><span style="width:18px;height:18px;display:inline-block">' + I.clock + '</span><span id="clock">' + mins(now() - S.active.start) + '</span></span></div>' +
+    var h = '<header class="examhead"><div class="between" style="align-items:center"><button class="linkish" data-act="finish">End test</button><span class="lbl">' + (S.active.src === 'bank' ? 'School test' : 'Mock test') + ' · untimed</span><span class="row" style="gap:6px;font:600 18px/1 var(--font-display)"><span style="width:18px;height:18px;display:inline-block">' + I.clock + '</span><span id="clock">' + mins(now() - S.active.start) + '</span></span></div>' +
       '<div style="font:700 28px/30px var(--font-display);margin-top:6px">Question ' + (run.i + 1) + ' <span style="font-weight:500;opacity:.7">of ' + n + '</span></div>' +
       '<div class="ticks" role="group" aria-label="Jump to a question">' + run.items.map(function (x, k) { return '<button data-act="jump" data-k="' + k + '" class="' + (k === run.i ? 'now' : x.flag ? 'f' : x.pick >= 0 ? 'a' : '') + '" aria-label="Question ' + (k + 1) + (x.pick >= 0 ? ', answered' : '') + (x.flag ? ', flagged' : '') + '"></button>'; }).join('') + '</div>' +
       '<div class="ticklegend"><span><i style="background:var(--lane-white)"></i>' + answered + ' answered</span><span><i style="background:repeating-linear-gradient(45deg,var(--lane-white) 0 2px,#3A3B35 2px 5px)"></i>' + flagged + ' flagged</span></div></header>';
@@ -609,7 +766,7 @@
       var k = q.x; var b = by[k] || (by[k] = [0, 0]); b[1]++; if (ok) b[0]++;
       record(q.id, ok); if (q.sign) gradeSign(q.sign, ok ? 2 : 0);
     });
-    var t = { at: now(), dur: now() - S.active.start, score: score, n: run.items.length, by: by, ids: run.items.map(function (x) { return x.id; }), orders: run.items.map(function (x) { return x.order; }), picks: run.items.map(function (x) { return x.pick; }) };
+    var t = { src: S.active.src || 'pl', at: now(), dur: now() - S.active.start, score: score, n: run.items.length, by: by, ids: run.items.map(function (x) { return x.id; }), orders: run.items.map(function (x) { return x.order; }), picks: run.items.map(function (x) { return x.pick; }) };
     S.tests.push(t); if (S.tests.length > 30) S.tests = S.tests.slice(-30);
     S.active = null; run = null; save(); closeSheet();
     go('test/result/' + (S.tests.length - 1));
@@ -618,28 +775,30 @@
   function vResult(idx) {
     var t = S.tests[idx]; if (!t) { go('test'); return ''; }
     var pass = t.score >= PASS, diff = t.score - PASS, best = Math.max.apply(null, S.tests.map(function (x) { return x.score; }));
-    var h = '<div class="flowbar" style="position:static"><a class="iconbtn" href="#/today" aria-label="Close results">' + I.close + '</a><span class="lbl muted">Mock test ' + (idx + 1) + ' · ' + fmtDate(t.at) + '</span></div>';
+    var h = '<div class="flowbar" style="position:static"><a class="iconbtn" href="#/today" aria-label="Close results">' + I.close + '</a><span class="lbl muted">' + (t.src === 'bank' ? 'School mock test' : 'Mock test') + ' ' + (idx + 1) + ' · ' + fmtDate(t.at) + '</span></div>';
     h += '<section><div class="row" style="gap:16px;flex-wrap:wrap"><div class="big" style="font-size:72px;line-height:66px">' + t.score + '<small class="muted">/40</small></div><span class="stamp ' + (pass ? 'pass' : 'fail') + '">' + (pass ? I.check + 'PASS' : 'BELOW') + '</span></div>' +
       '<h1 class="qtext" style="margin-top:10px">' + (pass ? (diff === 0 ? 'Exactly on the pass line.' : plural(diff, 'answer') + ' above the pass line.') : plural(-diff, 'more right answer') + ' needed to pass.') + (t.score === best && S.tests.length > 1 ? ' Your best score yet.' : '') + '</h1>' +
       '<p class="src" style="margin:2px 0 0">' + mins(t.dur) + ' taken</p><div style="margin-top:16px">' + road(t.score / 40, 'Score ' + t.score + ' of 40, pass line 30') + '</div><div class="legend"><span style="left:0">0</span><span style="left:75%;transform:translateX(-50%)">Pass 30</span><span style="right:0">40</span></div></section>';
     h += '<div class="between" style="margin:20px 0 8px"><span class="lbl">By topic</span><span class="src">Line = 75%</span></div><div class="topics">';
+    if (t.src === 'bank' && !BANK) h += '<p class="src" style="margin:0 0 8px">Unlock the school bank to see these questions.</p>';
     Object.keys(t.by).sort().forEach(function (x) {
       var b = t.by[x], weak = b[0] / b[1] < 0.75;
-      h += '<div class="tr' + (weak ? ' weak' : '') + '"><span class="tn">' + (weak ? I.warnSm : '') + esc(SHORT[x] || x) + '</span><span class="sc">' + b[0] + '/' + b[1] + '</span><span class="bar"><i style="width:' + Math.round(b[0] / b[1] * 100) + '%"></i><b></b></span></div>';
+      h += '<div class="tr' + (weak ? ' weak' : '') + '"><span class="tn">' + (weak ? I.warnSm : '') + esc(topicName(x)) + '</span><span class="sc">' + b[0] + '/' + b[1] + '</span><span class="bar"><i style="width:' + Math.round(b[0] / b[1] * 100) + '%"></i><b></b></span></div>';
     });
     h += '</div>';
     var wrongN = t.n - t.score, md = mistakeIds(true).length;
     h += '<div class="stack" style="margin-top:20px">' + (wrongN ? '<div class="hatch" style="cursor:default"><span class="hx" aria-hidden="true"></span><span class="ht"><strong style="font-size:18px">' + plural(wrongN, 'mistake') + '</strong> added to your review deck</span></div>' : '') +
       (md ? '<button class="btn primary block" data-act="review">Review ' + plural(Math.min(md, 20), 'mistake') + '</button>' : '') +
-      '<div class="grid2"><button class="btn" data-act="newtest">New test</button><button class="btn" data-act="showall">' + (showAll ? 'Hide answers' : 'All answers') + '</button></div></div>';
+      '<div class="grid2"><button class="btn" data-act="' + (t.src === 'bank' ? 'banktest' : 'newtest') + '">New test</button><button class="btn" data-act="showall">' + (showAll ? 'Hide answers' : 'All answers') + '</button></div></div>';
     if (showAll) {
       h += '<div style="margin-top:12px">' + t.ids.map(function (id, k) {
         var q = qById(id); if (!q) return '';
         var o = t.orders[k], p = t.picks[k], ok = p >= 0 && o[p] === 0;
-        var name = function (oi) { return q.kind === 'which' ? SBY[q.o[oi]].name : q.o[oi]; };
+        var name = function (oi) { return optLabel(q, oi); };
         return '<div class="review"><div class="lbl ' + (ok ? '' : 'muted') + '" style="color:' + (ok ? 'var(--correct)' : 'var(--wrong)') + '">' + (k + 1) + ' · ' + (ok ? 'Correct' : p < 0 ? 'Not answered' : 'Wrong') + '</div>' +
-          (q.kind === 'sign' ? '<div style="width:72px;height:72px;margin:6px 0">' + SBY[q.sign].svg + '</div>' : '') + '<div style="font-weight:700;margin-top:2px">' + esc(q.q) + '</div>' +
-          (!ok && p >= 0 ? '<div class="small">Your answer: <span class="yours">' + esc(name(o[p])) + '</span></div>' : '') + '<div class="small">Answer: <span class="right">' + esc(name(0)) + '</span></div><div class="src">' + esc(q.w) + ' · ' + (q.p === 'rta.ae' ? 'rta.ae' : 'p.' + esc(q.p)) + '</div></div>';
+          (q.kind === 'sign' ? '<div style="width:72px;height:72px;margin:6px 0">' + SBY[q.sign].svg + '</div>' : '') + (q.kind === 'bank' ? bankFig(q, true) : '') + '<div style="font-weight:700;margin-top:2px">' + esc(q.q) + '</div>' +
+          (!ok && p >= 0 ? '<div class="small">Your answer: <span class="yours">' + name(o[p]) + '</span></div>' : '') + '<div class="small">Answer: <span class="right">' + name(0) + '</span></div>' +
+          (q.kind === 'bank' ? bankNote(q) + '<div class="src">Drive Dubai bank · PDF page ' + q.pg + '</div>' : '<div class="src">' + esc(q.w) + ' · ' + (q.p === 'rta.ae' ? 'rta.ae' : 'p.' + esc(q.p)) + '</div>') + '</div>';
       }).join('') + '</div>';
     }
     return h;
@@ -653,7 +812,7 @@
     h += '<section class="plate"><div class="between"><span class="lbl">To clear</span><span class="src">' + due.length + ' due now</span></div><div class="big" style="margin-top:6px">' + all.length + '</div>' +
       (due.length ? '<button class="btn primary block" style="margin-top:14px" data-act="review">Review ' + plural(Math.min(due.length, 20), 'mistake') + '</button>' : '<p class="src" style="margin:10px 0 0">Nothing due right now. Mistakes you just cleared once come back tomorrow.</p>') + '</section>';
     var by = {}; all.forEach(function (id) { var q = qById(id); var k = q.x === 'num' ? 'num' : q.x; (by[k] = by[k] || []).push(q); });
-    h += '<div class="lbl" style="margin:22px 0 8px">By topic</div><div class="card" style="padding:0 14px">' + Object.keys(by).sort().map(function (x) { return '<div class="between" style="padding:12px 0;border-bottom:1px solid var(--line)"><span style="font:600 18px/1 var(--font-display)">' + esc(SHORT[x] || 'Key numbers') + '</span><span class="lbl">' + by[x].length + '</span></div>'; }).join('') + '</div>';
+    h += '<div class="lbl" style="margin:22px 0 8px">By topic</div><div class="card" style="padding:0 14px">' + Object.keys(by).sort().map(function (x) { return '<div class="between" style="padding:12px 0;border-bottom:1px solid var(--line)"><span style="font:600 18px/1 var(--font-display)">' + (BSEC[x] ? '<span class="tag">School</span>' : '') + esc(topicName(x)) + '</span><span class="lbl">' + by[x].length + '</span></div>'; }).join('') + '</div>';
     return h;
   }
   function startReview() {
@@ -671,8 +830,10 @@
     h += '<div class="setrow"><span><strong>Your progress</strong><br><span class="src">' + a + ' answers, ' + (a ? pct(c / a) : 0) + '% correct · ' + S.tests.length + ' mock tests · ' + Object.keys(S.signs).length + ' signs started</span></span></div>';
     h += '<div class="stack" style="margin-top:16px"><button class="btn block" data-act="export">Save progress to a file</button><label class="btn block" style="cursor:pointer">Load progress from a file<input type="file" accept="application/json,.json" data-act="import" class="sr"></label><button class="btn quiet" data-act="reset" style="color:var(--wrong)">Reset all progress</button></div>';
     h += '<p class="src" style="margin-top:12px">Progress is saved in this browser on this device. Use the file to move it to another device.</p>';
+    h += '<div class="setrow"><span><strong>School bank</strong><br><span class="src">' + (BANK ? 'Unlocked on this device' : 'Locked on this device') + '</span></span>' + (BANK ? '<button class="btn sm" data-act="banklock">Lock</button>' : '<a class="btn sm" href="#/bank">Unlock</a>') + '</div>';
     h += '<hr class="dash"><h2 class="h3">About</h2><div class="reading small" style="margin-top:8px"><p style="font-size:15px;line-height:23px">Pass Line is a personal study app for the Dubai RTA theory (knowledge) test. Lessons and questions are written from the <strong>RTA Light Motor Vehicle Handbook, 10th edition</strong>, with page references throughout. The pass mark (30 of 40) is from rta.ae. Practice questions are written in the style of the test; they are not the official RTA question bank.</p>' +
-      '<p style="font-size:15px;line-height:23px">Not made or endorsed by the Roads and Transport Authority. Fines, Salik charges and rules can change: check rta.ae before relying on them. Road signs are redrawn for this app.</p>' +
+      '<p style="font-size:15px;line-height:23px">The school bank holds the questions from the Drive Dubai theory question bank PDF. They are stored encrypted in the app and open with a passcode. Pass Line checked them against the handbook and notes every place where it changed an answer or found a problem.</p>' +
+      '<p style="font-size:15px;line-height:23px">Not made or endorsed by the Roads and Transport Authority or Drive Dubai. Fines, Salik charges and rules can change: check rta.ae before relying on them. Road signs are redrawn for this app.</p>' +
       '<p style="font-size:15px;line-height:23px">Fonts: Barlow Condensed and Atkinson Hyperlegible, under the SIL Open Font License.</p></div>';
     return h;
   }
@@ -718,6 +879,10 @@
     grade: function (el) { grade(+el.dataset.g); },
     endstudy: function () { study = null; },
     newtest: function () { buildTest(); loadRun(); showAll = false; go('test/run'); },
+    banktest: function () { if (!BANK) { go('bank'); return; } if (!(S.active && S.active.src === 'bank')) { if (S.active) { S.testSrc = 'bank'; save(); go('test'); return; } buildBankTest(); } run = null; loadRun(); showAll = false; go('test/run'); },
+    bankgo: function (el) { if (!BANK) { go('bank'); return; } startBankPractice(el.dataset.sec); },
+    testsrc: function (el) { S.testSrc = el.dataset.src; save(); render(); },
+    banklock: function () { lockBank().then(function () { toast('School bank locked on this device'); render(); }); },
     discard: function () { sheet('<h2 class="h2">Discard this test?</h2><p>Your answers so far will not be saved.</p><div class="grid2" style="margin-top:16px"><button class="btn" data-act="closesheet">Keep it</button><button class="btn primary" data-act="discardnow">Discard</button></div>'); },
     discardnow: function () { S.active = null; run = null; save(); closeSheet(); render(); },
     jump: function (el) { run.i = +el.dataset.k; saveActive(); render(); },
@@ -738,6 +903,10 @@
     var f = ACT[el.dataset.act]; if (!f) return;
     e.preventDefault();
     f(el);
+  });
+  document.addEventListener('submit', function (e) {
+    var f = e.target; if (!f.dataset || f.dataset.form !== 'unlock') return;
+    e.preventDefault(); var v = f.elements.code.value; if (v.trim()) unlockBank(v);
   });
   document.addEventListener('change', function (e) { if (e.target.dataset && e.target.dataset.act === 'import' && e.target.files[0]) importProgress(e.target.files[0]); });
   document.addEventListener('keydown', function (e) {
@@ -760,5 +929,6 @@
 
   applyTheme();
   render();
-  window.PassLine = { state: function () { return S; }, counts: { questions: QS.length, signs: SIGNS.length, numbers: NUMS.length, lessons: LESSONS.length } };
+  loadBankCache();
+  window.PassLine = { state: function () { return S; }, bank: function () { return BANK; }, bankImg: bankImg, counts: { questions: QS.length, signs: SIGNS.length, numbers: NUMS.length, lessons: LESSONS.length } };
 })();
