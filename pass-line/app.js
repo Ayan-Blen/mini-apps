@@ -58,13 +58,20 @@
   var FBY = {}; PL.signFamilies.forEach(function (f) { FBY[f.id] = f; });
   var NUMS = PL.numbers; NUMS.forEach(function (n) { n.id = 'n' + hash(n.what); });
 
-  function signQ(s, mode) {
+  /* wrong answers for a sign question are picked once and kept (S.gen), so they never change while you answer */
+  function pickDistractors(s) {
     var pool = SIGNS.filter(function (o) { return o.id !== s.id && o.name !== s.name; });
     var same = shuffle(pool.filter(function (o) { return o.fam === s.fam; }));
     var others = shuffle(pool.filter(function (o) { return o.fam !== s.fam; }));
     var d = [];
-    if (s.conf && SBY[s.conf]) d.push(SBY[s.conf]);
-    same.concat(others).forEach(function (o) { if (d.length < 2 && d.indexOf(o) < 0) d.push(o); });
+    if (s.conf && SBY[s.conf] && SBY[s.conf].name !== s.name) d.push(SBY[s.conf]);
+    same.concat(others).forEach(function (o) { if (d.length < 2 && d.indexOf(o) < 0 && (!d[0] || d[0].name !== o.name)) d.push(o); });
+    return [d[0].id, d[1].id];
+  }
+  function validGen(s, g) { return g && g.length === 2 && SBY[g[0]] && SBY[g[1]] && g[0] !== g[1] && g[0] !== s.id && g[1] !== s.id && SBY[g[0]].name !== s.name && SBY[g[1]].name !== s.name && SBY[g[0]].name !== SBY[g[1]].name; }
+  function signQ(s, mode, g) {
+    if (!validGen(s, g)) g = pickDistractors(s);
+    var d = [SBY[g[0]], SBY[g[1]]];
     if (mode === 'which') return { id: 'sw-' + s.id, kind: 'which', x: 'e08', sign: s.id, q: 'Which sign means: ' + s.name + '?', o: [s.id, d[0].id, d[1].id], w: s.mean, p: String(s.p) };
     return { id: 'sg-' + s.id, kind: 'sign', x: 'e08', sign: s.id, q: 'What does this sign mean?', o: [s.name, d[0].name, d[1].name], w: s.mean, p: String(s.p) };
   }
@@ -201,17 +208,25 @@
   function bankOptImg(q, oi, cls) { return '<img class="' + (cls || 'oimg') + '" src="' + bankImg(q.oi[oi]) + '" alt="' + esc(q.o[oi]) + '">'; }
   function optLabel(q, oi) { return q.kind === 'which' ? esc(SBY[q.o[oi]].name) : q.oi ? bankOptImg(q, oi, 'othumb') : esc(q.o[oi]); }
 
-  function qById(id) {
+  function genFor(id) {
+    var s = SBY[id.slice(3)];
+    if (!validGen(s, S.gen[id])) { S.gen[id] = pickDistractors(s); save(); }
+    return S.gen[id];
+  }
+  function rollGen(ids) {
+    var keep = {}; if (S.active) S.active.ids.forEach(function (id) { keep[id] = 1; });
+    ids.forEach(function (id) { if (/^s[gw]-/.test(id) && !keep[id]) delete S.gen[id]; });
+  }
+  function qById(id, gen) {
     if (BQ[id]) return BQ[id];
     if (QBY[id]) return QBY[id];
-    if (id.indexOf('sg-') === 0 && SBY[id.slice(3)]) return signQ(SBY[id.slice(3)], 'meaning');
-    if (id.indexOf('sw-') === 0 && SBY[id.slice(3)]) return signQ(SBY[id.slice(3)], 'which');
+    if (/^s[gw]-/.test(id) && SBY[id.slice(3)]) return signQ(SBY[id.slice(3)], id[1] === 'g' ? 'meaning' : 'which', gen && gen[id] ? gen[id] : genFor(id));
     if (id.indexOf('nm-') === 0) { for (var i = 0; i < NUMS.length; i++) if ('nm-' + NUMS[i].id === id) return numQ(NUMS[i]); }
     return null;
   }
 
   /* ---------- state ---------- */
-  function fresh() { return { v: 1, theme: 'auto', newPerDay: 8, start: now(), parts: {}, last: null, checks: {}, signs: {}, qs: {}, tests: [], intro: { day: '', n: 0 }, active: null }; }
+  function fresh() { return { v: 1, theme: 'auto', newPerDay: 8, start: now(), parts: {}, last: null, checks: {}, signs: {}, qs: {}, tests: [], intro: { day: '', n: 0 }, active: null, gen: {} }; }
   var S = (function () { try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.v === 1) { var f = fresh(); for (var k in f) if (!(k in s)) s[k] = f[k]; return s; } } catch (e) {} return fresh(); })();
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 
@@ -692,7 +707,9 @@
   function signQuiz(fam) {
     var pool = SIGNS.filter(function (s) { return !fam || s.fam === fam; });
     var seenFirst = shuffle(pool.filter(function (s) { return S.signs[s.id]; })).concat(shuffle(pool.filter(function (s) { return !S.signs[s.id]; })));
-    var items = seenFirst.slice(0, 12).map(function (s, i) { return signQ(s, i % 3 === 2 ? 'which' : 'meaning'); });
+    var ids = seenFirst.slice(0, 12).map(function (s, i) { return (i % 3 === 2 ? 'sw-' : 'sg-') + s.id; });
+    rollGen(ids);
+    var items = ids.map(function (id) { return qById(id); });
     startQuiz('signquiz', 'Sign quiz' + (fam ? ' · ' + FBY[fam].name : ''), items, fam ? '#/signs/family/' + fam : '#/signs', { fam: fam || '' });
   }
 
@@ -713,6 +730,7 @@
       fresh.concat(rest).slice(0, MIX[x]).forEach(function (q) { ids.push(q.id); });
     });
     ids = shuffle(ids);
+    rollGen(ids); ids.forEach(function (id) { if (/^s[gw]-/.test(id)) genFor(id); });
     S.active = { ids: ids, orders: ids.map(function () { return shuffle([0, 1, 2]); }), picks: ids.map(function () { return -1; }), flags: ids.map(function () { return 0; }), start: now(), i: 0 };
     save();
   }
@@ -767,6 +785,7 @@
       record(q.id, ok); if (q.sign) gradeSign(q.sign, ok ? 2 : 0);
     });
     var t = { src: S.active.src || 'pl', at: now(), dur: now() - S.active.start, score: score, n: run.items.length, by: by, ids: run.items.map(function (x) { return x.id; }), orders: run.items.map(function (x) { return x.order; }), picks: run.items.map(function (x) { return x.pick; }) };
+    t.gen = {}; t.ids.forEach(function (id) { if (S.gen[id]) t.gen[id] = S.gen[id].slice(); });
     S.tests.push(t); if (S.tests.length > 30) S.tests = S.tests.slice(-30);
     S.active = null; run = null; save(); closeSheet();
     go('test/result/' + (S.tests.length - 1));
@@ -792,7 +811,7 @@
       '<div class="grid2"><button class="btn" data-act="' + (t.src === 'bank' ? 'banktest' : 'newtest') + '">New test</button><button class="btn" data-act="showall">' + (showAll ? 'Hide answers' : 'All answers') + '</button></div></div>';
     if (showAll) {
       h += '<div style="margin-top:12px">' + t.ids.map(function (id, k) {
-        var q = qById(id); if (!q) return '';
+        var q = qById(id, t.gen); if (!q) return '';
         var o = t.orders[k], p = t.picks[k], ok = p >= 0 && o[p] === 0;
         var name = function (oi) { return optLabel(q, oi); };
         return '<div class="review"><div class="lbl ' + (ok ? '' : 'muted') + '" style="color:' + (ok ? 'var(--correct)' : 'var(--wrong)') + '">' + (k + 1) + ' · ' + (ok ? 'Correct' : p < 0 ? 'Not answered' : 'Wrong') + '</div>' +
@@ -930,5 +949,5 @@
   applyTheme();
   render();
   loadBankCache();
-  window.PassLine = { state: function () { return S; }, bank: function () { return BANK; }, bankImg: bankImg, counts: { questions: QS.length, signs: SIGNS.length, numbers: NUMS.length, lessons: LESSONS.length } };
+  window.PassLine = { state: function () { return S; }, bank: function () { return BANK; }, bankImg: bankImg, q: function (id) { return qById(id); }, counts: { questions: QS.length, signs: SIGNS.length, numbers: NUMS.length, lessons: LESSONS.length } };
 })();
